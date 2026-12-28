@@ -1,0 +1,50 @@
+name: Build Recall for macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build universal app
+        run: ARCHS="arm64 x86_64" bash build.sh
+
+      - name: Run offline core tests
+        run: bash test.sh --core
+
+      - name: Package and verify the extracted app
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash Tools/archive.sh
+          mv .build/Recall-macOS.zip Recall-macOS.zip
+          extracted="$(mktemp -d)"
+          ditto -x -k Recall-macOS.zip "$extracted"
+          app="$extracted/Recall.app"
+          plist="$app/Contents/Info.plist"
+          bin="$app/Contents/MacOS/Recall"
+          plutil -lint "$plist"
+          test "$(plutil -extract CFBundleExecutable raw "$plist")" = Recall
+          test -x "$bin"
+          xcrun lipo -verify_arch arm64 "$bin"
+          xcrun lipo -verify_arch x86_64 "$bin"
+          codesign --verify --strict --deep --all-architectures "$app"
+
+      # Keep ditto's ZIP intact, including executable permissions and symlinks.
+      - name: Upload Recall-macOS.zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Recall-macOS.zip
+          archive: false
+          if-no-files-found: error
