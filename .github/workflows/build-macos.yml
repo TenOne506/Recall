@@ -37,8 +37,8 @@ jobs:
           plutil -lint "$plist"
           test "$(plutil -extract CFBundleExecutable raw "$plist")" = Recall
           test -x "$bin"
-          xcrun lipo -verify_arch arm64 "$bin"
-          xcrun lipo -verify_arch x86_64 "$bin"
+          xcrun lipo "$bin" -verify_arch arm64
+          xcrun lipo "$bin" -verify_arch x86_64
           codesign --verify --strict --deep --all-architectures "$app"
 
       # Keep ditto's ZIP intact, including executable permissions and symlinks.
