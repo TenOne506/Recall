@@ -172,6 +172,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/Tools/Assets.swift",
+				"$(SRCROOT)/Tools/Recall.png",
 			);
 			name = "Create study guide and app icon";
 			outputFileListPaths = (

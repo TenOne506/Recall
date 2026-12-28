@@ -47,4 +47,4 @@ bash test.sh
 
 `bash test.sh --core` 只运行本地数据与文件测试。`bash test.sh` 另在登录桌面会话里验证 WebKit 离线渲染、定位链接和本地 PDFKit。可选联网检查：`bash test.sh --online https://example.com/ https://leetcode.cn/problems/minimum-size-subarray-sum/`，还可追加有权访问的公开 Drive 文件链接。联网检查也会下载 W3C 的测试 PDF；输出网页摘要供人工核验，未模拟登录和提交。
 
-`Resources` 已内置 markdown-it 15.2.2、KaTeX 0.19.4、字体及第三方许可，正常构建不需要 npm 或网络。要用锁定的依赖重建这些资源，可使用近期 Node.js 和 npm，执行 `npm ci --ignore-scripts` 后运行 `bash Tools/vendor.sh`。Swift 源码在 `Sources/`，测试在 `Tests/`，图标与讲义由 `Tools/Assets.swift` 生成。构建产物在 `.build/`，不应提交。
+`Resources` 已内置 markdown-it 15.2.2、KaTeX 0.19.4、字体及第三方许可，正常构建不需要 npm 或网络。要用锁定的依赖重建这些资源，可使用近期 Node.js 和 npm，执行 `npm ci --ignore-scripts` 后运行 `bash Tools/vendor.sh`。Swift 源码在 `Sources/`，测试在 `Tests/`。命令行和 Xcode 均通过 `Tools/Assets.swift` 生成示例讲义，并将 `Tools/Recall.png`（1024 × 1024 透明底折页 R）缩放成十种图标规格，交给 `iconutil` 生成 `Recall.icns`。构建产物在 `.build/`，不应提交。

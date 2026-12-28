@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 stage="$(mktemp -d "$PWD/.build/release.XXXXXX")"
 mkdir "$stage/Recall"
 for path in .gitignore README.md Info.plist build.sh test.sh package.json package-lock.json project.yml \
-    Sources/*.swift Tests/*.swift Tools/*.swift Tools/*.sh Resources/*.html Resources/*.css Resources/*.js \
+    Sources/*.swift Tests/*.swift Tools/*.swift Tools/*.sh Tools/Recall.png Resources/*.html Resources/*.css Resources/*.js \
     Resources/fonts/*.woff2 Resources/licenses/*.txt Recall.xcodeproj/project.pbxproj \
     Recall.xcodeproj/project.xcworkspace/contents.xcworkspacedata Recall.xcodeproj/xcshareddata/xcschemes/Recall.xcscheme; do
     mkdir -p "$stage/Recall/$(dirname "$path")"

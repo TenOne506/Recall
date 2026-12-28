@@ -4,7 +4,11 @@ let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let blue = NSColor(srgbRed: 0.13, green: 0.38, blue: 0.73, alpha: 1)
 let ink = NSColor(srgbRed: 0.10, green: 0.15, blue: 0.23, alpha: 1)
 let muted = NSColor(srgbRed: 0.32, green: 0.38, blue: 0.48, alpha: 1)
-let white = NSColor.white
+let iconURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Recall.png")
+let iconData = try Data(contentsOf: iconURL)
+guard let master = NSBitmapImageRep(data: iconData)?.cgImage, master.width == 1024, master.height == 1024 else {
+    fatalError("Expected a 1024 × 1024 PNG at \(iconURL.path)")
+}
 
 func icon(_ size: Int, _ scale: Int) throws {
     let px = size * scale
@@ -13,26 +17,11 @@ func icon(_ size: Int, _ scale: Int) throws {
                                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
-    NSGraphicsContext.current!.cgContext.scaleBy(x: CGFloat(px) / 1024, y: CGFloat(px) / 1024)
-    let base = NSBezierPath(roundedRect: NSRect(x: 84, y: 84, width: 856, height: 856), xRadius: 196, yRadius: 196)
-    NSGradient(starting: NSColor(srgbRed: 0.24, green: 0.57, blue: 0.95, alpha: 1), ending: blue)!.draw(in: base, angle: -90)
-    white.setFill()
-    let book = NSBezierPath()
-    book.move(to: NSPoint(x: 230, y: 679))
-    book.curve(to: NSPoint(x: 493, y: 629), controlPoint1: NSPoint(x: 332, y: 705), controlPoint2: NSPoint(x: 425, y: 675))
-    book.line(to: NSPoint(x: 493, y: 286))
-    book.curve(to: NSPoint(x: 230, y: 336), controlPoint1: NSPoint(x: 405, y: 344), controlPoint2: NSPoint(x: 307, y: 353))
-    book.close(); book.fill()
-    var flip = AffineTransform.identity
-    flip.translate(x: 1024, y: 0); flip.scale(x: -1, y: 1)
-    book.transform(using: flip); book.fill()
-    blue.setFill()
-    let tag = NSBezierPath()
-    for (i, p) in [(613, 707),(613, 490),(654, 527),(695, 490),(695, 707)].enumerated() {
-        let pt = CGPoint(x: p.0, y: p.1)
-        if i == 0 { tag.move(to: pt) } else { tag.line(to: pt) }
-    }
-    tag.close(); tag.fill()
+    let context = NSGraphicsContext.current!.cgContext
+    let rect = CGRect(x: 0, y: 0, width: px, height: px)
+    context.clear(rect)
+    context.interpolationQuality = .high
+    context.draw(master, in: rect)
     NSGraphicsContext.restoreGraphicsState()
     let suffix = scale == 2 ? "@2x" : ""
     try image.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent("Recall.iconset/icon_\(size)x\(size)\(suffix).png"))

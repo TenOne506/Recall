@@ -36,6 +36,7 @@ targets:
       - name: Create study guide and app icon
         inputFiles:
           - $(SRCROOT)/Tools/Assets.swift
+          - $(SRCROOT)/Tools/Recall.png
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Normal.pdf
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Recall.icns
