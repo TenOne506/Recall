@@ -68,7 +68,27 @@ final class Book: ObservableObject {
     }
     @objc private func moved() {
         guard count != 0, let key, let doc = view.document, let p = view.currentPage else { return }
-        desk?.progress(key, page: doc.index(for: p) + 1, count: doc.pageCount)
+        let index = doc.index(for: p)
+        guard index >= 0, index < doc.pageCount else { return }
+        desk?.progress(key, page: index + 1, count: doc.pageCount)
+    }
+    var outline: PDFOutline? {
+        guard count > 0, let root = view.document?.outlineRoot, root.numberOfChildren > 0 else { return nil }
+        return root
+    }
+    func target(_ node: PDFOutline) -> (destination: PDFDestination, page: Int)? {
+        // PDFKit resolves direct destinations and local GoTo actions. Never execute
+        // arbitrary actions (e.g. launch a file or visit a URL) from a bookmark.
+        guard let doc = view.document, let destination = node.destination,
+              let page = destination.page, page.document === doc else { return nil }
+        let index = doc.index(for: page)
+        guard index >= 0, index < count else { return nil }
+        return (destination, index + 1)
+    }
+    func follow(_ node: PDFOutline) {
+        guard let target = target(node) else { return }
+        view.go(to: target.destination)
+        moved()
     }
     func jump(_ number: Int) {
         guard count > 0, let p = view.document?.page(at: min(count, max(1, number)) - 1) else { return }
@@ -121,6 +141,47 @@ final class Book: ObservableObject {
     }
 }
 
+private struct OutlineRows: View {
+    let parent: PDFOutline
+    let book: Book
+    @Binding var expanded: Set<PDFOutline>
+    @Binding var presented: Bool
+
+    var body: some View {
+        ForEach(0..<parent.numberOfChildren, id: \.self) { i in
+            if let node = parent.child(at: i) {
+                let branch = node.numberOfChildren > 0
+                let open = expanded.contains(node)
+                let target = book.target(node)
+                let title = node.label?.clean ?? ""
+                HStack(spacing: 2) {
+                    if branch {
+                        Tool(open ? "chevron.down" : "chevron.right", open ? "收起" : "展开") { toggle(node) }
+                    } else { Color.clear.frame(width: 26, height: 26) }
+                    Button {
+                        if target != nil { book.follow(node); presented = false }
+                        else if branch { toggle(node) }
+                    } label: {
+                        HStack {
+                            Text(title.isEmpty ? "未命名书签" : title).multilineTextAlignment(.leading)
+                            Spacer()
+                            if let target { Text("\(target.page)").monospacedDigit().foregroundStyle(.secondary) }
+                        }.padding(.vertical, 5).contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(target == nil && !branch)
+                    .help(target.map { "前往第 \($0.page) 页" } ?? (branch ? "展开或收起" : "无有效文档内目标"))
+                }
+                if branch && open {
+                    OutlineRows(parent: node, book: book, expanded: $expanded, presented: $presented)
+                        .padding(.leading, 15)
+                }
+            }
+        }
+    }
+    private func toggle(_ node: PDFOutline) {
+        if !expanded.insert(node).inserted { expanded.remove(node) }
+    }
+}
+
 struct PDFReader: View {
     @EnvironmentObject var desk: Desk
     let item: Entry
@@ -128,6 +189,29 @@ struct PDFReader: View {
     @State private var input = ""
     @State private var password = ""
     @State private var attempt = 0
+    @State private var contents = false
+    @State private var expanded = Set<PDFOutline>()
+    var bookmarks: some View {
+        Button { contents.toggle() } label: {
+            Label("书签", systemImage: "list.bullet.indent").fixedSize()
+        }.buttonStyle(.link).help("查看 PDF 自带书签（章节大纲）")
+        .popover(isPresented: $contents, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("PDF 书签").font(.headline)
+                Divider()
+                if let root = book.outline {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            OutlineRows(parent: root, book: book, expanded: $expanded, presented: $contents)
+                        }
+                    }.frame(height: 350)
+                } else {
+                    Text("未发现内嵌书签。正文中的目录页不属于 PDF 书签，可输入页码跳转。")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(16).frame(width: 350)
+        }
+    }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
@@ -137,7 +221,9 @@ struct PDFReader: View {
                     .onChange(of: item.page, initial: true) { _, v in input = "\(v)" }
                 Text("/ \(book.count)").monospacedDigit()
                 Tool("chevron.down", "下一页") { book.jump(item.page+1) }.disabled(item.page >= book.count)
-                Spacer()
+                Spacer(minLength: 1)
+                bookmarks
+                Spacer(minLength: 1)
                 Tool("minus", "缩小") { book.scale(book.zoom-15) }
                 Button("\(book.zoom)%") { book.scale(100) }.buttonStyle(.plain).help("适合窗口")
                 Tool("plus", "放大") { book.scale(book.zoom+15) }
@@ -159,9 +245,11 @@ struct PDFReader: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack {
-                Label("记住阅读位置 · 第 \(item.page) 页", systemImage: "clock")
+                if book.count > 0 {
+                    Label("记住阅读位置 · 第 \(item.page) 页", systemImage: "clock")
+                    ProgressView(value: min(1, Double(item.page) / Double(book.count))).frame(width: 56)
+                }
                 Spacer()
-                ProgressView(value: min(1, Double(item.page) / Double(max(1, book.count)))).frame(width: 56)
                 Text(item.source == .sample ? "内置讲义" : item.source.url?.isFileURL == true ? "本地 PDF" : "在线 PDF")
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 30)
         }
@@ -215,32 +303,47 @@ struct WebReader: View {
     let url: URL
     @EnvironmentObject var desk: Desk
     @StateObject private var browser = Browser()
+    // Resolve old saved /preview entries at open time without rewriting the library.
+    private var home: URL { Link.drive(url) ?? url }
+    private var location: URL { browser.location ?? home }
+    private var compact: Bool { location.lastPathComponent == "preview" && Link.drive(location) != nil }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Tool("chevron.left", "网页后退") { browser.view.goBack() }.disabled(!browser.view.canGoBack)
                 Tool("chevron.right", "网页前进") { browser.view.goForward() }.disabled(!browser.view.canGoForward)
-                Tool("arrow.clockwise", "重新载入") { browser.open(browser.location ?? url) }
-                Tool("house", "返回资料原址") { browser.open(url) }
-                Text((browser.location ?? url).absoluteString).foregroundStyle(.secondary).lineLimit(1)
+                Tool("arrow.clockwise", "重新载入") { browser.open(location) }
+                Tool("house", "返回资料原址") { browser.open(home) }
+                Text(location.absoluteString).foregroundStyle(.secondary).lineLimit(1)
                     .truncationMode(.tail).textSelection(.enabled).font(.callout)
                 Spacer()
                 if browser.loading { ProgressView().controlSize(.small) }
-                Tool("safari", "在默认浏览器打开") { NSWorkspace.shared.open(browser.location ?? url) }
+                if let alternate = Link.drive(url, compact: !compact) {
+                    Button(compact ? "完整查看器" : "精简预览") { browser.open(alternate) }
+                        .controlSize(.small).fixedSize().help("切换会重新加载。仅完整查看器提供大纲入口。")
+                }
+                Tool("safari", "在默认浏览器打开") { NSWorkspace.shared.open(location) }
             }.padding(.horizontal, 10).frame(height: 42)
             Divider()
             ZStack {
                 Host(view: browser.view)
-                if let error = browser.error { Failure(text: error) { browser.open(url) }.background(.regularMaterial) }
+                if let error = browser.error { Failure(text: error) { browser.open(home) }.background(.regularMaterial) }
             }
             Divider()
             HStack {
-                Label(Link.drive(url) == nil ? "内置浏览 · 原站网页" : "Google Drive · 在线预览，不跟踪页码", systemImage: "globe")
-                Spacer()
-                Text(url.host ?? "").lineLimit(1)
+                if Link.drive(url) != nil {
+                    Label(compact ? "精简预览无大纲，请切回完整查看器" : "书签：View → Show → Outline", systemImage: "list.bullet")
+                        .help("也可点 Drive 页面左侧的列表图标。窗口较窄时，先点网页左下角展开导航栏。")
+                    Spacer()
+                    Text("在线 · 不跟踪页码")
+                } else {
+                    Label("内置浏览 · 原站网页", systemImage: "globe")
+                    Spacer()
+                    Text(url.host ?? "").lineLimit(1)
+                }
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 30)
-        }.onAppear { browser.open(url) }
-        .onChange(of: desk.navigation) { _, _ in browser.open(url) }
+        }.onAppear { browser.open(home) }
+        .onChange(of: desk.navigation) { _, _ in browser.open(home) }
         .onDisappear { browser.view.stopLoading() }
     }
 }

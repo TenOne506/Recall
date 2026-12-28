@@ -29,8 +29,17 @@ struct CoreTests {
         print("PASS exclusive create, edit, external conflict, symlink and traversal protection")
 
         try expect(Link.parse("file:///invalid.pdf") == nil && Link.parse("https://u:p@example.com") == nil, "URL restrictions")
-        let drive = Link.parse("https://drive.google.com/file/d/DEMO_id-31/edit?usp=share&resourcekey=x")!
-        try expect(Link.drive(drive)?.absoluteString == "https://drive.google.com/file/d/DEMO_id-31/preview?resourcekey=x", "Drive route")
+        let base = "https://drive.google.com/file/d/DEMO_id-31/"
+        let query = "?usp=share&resourcekey=x%2By&foo=1&foo=2#page=5"
+        let viewer = Link.parse(base + "view" + query)!
+        let preview = Link.parse(base + "preview" + query)!
+        for route in ["edit", "view", "preview"] {
+            let url = Link.parse(base + route + query)!
+            try expect(Link.source(url, mode: "自动") == .web(viewer), "Drive full viewer")
+            try expect(Link.drive(url, compact: true) == preview, "Drive compact preview")
+        }
+        try expect(Link.drive(Link.parse("https://drive.google.com/open?id=DEMO_id-31&resourcekey=x")!)?.path == viewer.path, "Drive open")
+        try expect(Link.drive(Link.parse("https://example.org/file/d/demo/edit")!) == nil, "non-Drive link rewritten")
         try expect(Link.source(Link.parse("https://example.org/A.PDF?x=1")!, mode: "自动").pdf, "URL PDF")
         let json = temp.appendingPathComponent("state.json")
         let desk = Desk(store: json, notesBase: temp.appendingPathComponent("初始"))
@@ -78,5 +87,61 @@ struct CoreTests {
         restored.select(webID, citing: true)
         try expect(restored.owner == noteID && restored.text == "# 内容", "hidden note not restored by citation")
         print("PASS Drive, URL PDF, page restoration, notes, pin, timer, move, rename, copy, workspace restart")
+        try testGroups(in: temp, preview: preview, viewer: viewer)
+    }
+
+    static func testGroups(in temp: URL, preview: URL, viewer: URL) throws {
+        let fm = FileManager.default
+        let state = temp.appendingPathComponent("groups.json")
+        let desk = Desk(store: state, notesBase: temp.appendingPathComponent("groups"))
+        let source = desk.group.id, target = desk.space.groups[1].id
+        let sample = desk.current!.id
+        desk.progress(sample, page: 3, count: 3)
+        let citation = desk.current!.citation
+        let before = desk.folder
+        let after = Vault(root: desk.space.root, group: desk.space.groups[1].name)
+        let existing = try after.save(title: desk.current!.name, file: nil, expected: nil, text: "keep")
+        try desk.add(.web(preview), title: "旧网址", to: source)
+        let driveID = desk.current!.id
+        desk.progress(driveID, page: 5, count: 100)
+        try expect(desk.current!.pages == 0 && !desk.current!.citation.contains("#page"), "web progress")
+        desk.fold(source); desk.fold(target)
+        let snapshot = desk.library
+        for invalid in [nil, source, UUID()] {
+            try expect((try? desk.removeGroup(source, movingTo: invalid)) == nil && desk.library == snapshot, "invalid group target")
+        }
+        desk.openNotes(sample)
+        desk.update(citation, for: sample)
+        desk.toggleClock()
+        let trail = desk.trail
+        try desk.removeGroup(source, movingTo: target)
+        try expect(desk.group.id == target && !desk.group.folded && desk.space.groups.count == 1, "group move")
+        try expect(desk.current!.id == driveID && desk.trail == trail && desk.runningSince != nil, "lost active entry or timer")
+        desk.pause()
+        try expect(desk.pin == sample && desk.text == citation && !desk.dirty && desk.note.page == 3, "lost pinned edit")
+        try expect(try after.load(existing.file) == "keep" && before.load(existing.file) == citation, "overwrote existing or source file")
+        try expect(try after.load(desk.note.note!) == citation && desk.note.note != existing.file, "collision copy")
+        let restored = Desk(store: state, notesBase: temp)
+        try expect(restored.library == desk.library && restored.current!.session > 0, "group restart")
+        try expect(restored.current!.source == .web(preview) && Link.drive(restored.current!.source.url!) == viewer, "legacy Drive source")
+        restored.select(sample, page: 3, citing: true)
+        try expect(restored.current!.citation == citation, "broken citation")
+        try expect((try? restored.removeGroup(target)) == nil, "deleted final group")
+        try restored.editGroup(nil, title: "空组")
+        let empty = restored.space.groups.last!.id
+        try restored.removeGroup(empty)
+        try expect(Desk(store: state, notesBase: temp).space.groups.map(\.id) == [target], "empty group restart")
+
+        try restored.editGroup(nil, title: "不可写")
+        let blocked = restored.space.groups.last!.id
+        try fm.createSymbolicLink(at: restored.space.root.appendingPathComponent("不可写"), withDestinationURL: after.folder)
+        let original = restored.library
+        try expect((try? restored.removeGroup(target, movingTo: blocked)) == nil, "unsafe migration")
+        try expect(restored.library == original && Desk(store: state, notesBase: temp).library == original, "migration rollback")
+        // A directory in place of the index forces the atomic metadata write to fail.
+        try fm.moveItem(at: state, to: temp.appendingPathComponent("saved.json"))
+        try fm.createDirectory(at: state, withIntermediateDirectories: false)
+        try expect((try? restored.removeGroup(blocked)) == nil && restored.library == original, "metadata rollback")
+        print("PASS group removal, legacy Drive, pin, timer, citations, collision, restart and failure rollback")
     }
 }

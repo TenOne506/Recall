@@ -47,10 +47,32 @@ struct Integration {
         book.jump(2)
         guard book.count >= 2 && desk.current?.page == 2 else { throw Problem("Local PDF page 2") }
         print("PASS local PDFKit, page 2 of \(book.count)")
+        guard let lecture = book.outline?.child(at: 0), lecture.numberOfChildren == 3,
+              let section = lecture.child(at: 2), book.target(section)?.page == 3 else { throw Problem("Embedded outline") }
+        book.follow(section)
+        guard desk.current?.page == 3, book.view.currentPage === book.view.document?.page(at: 2) else {
+            throw Problem("Outline page navigation")
+        }
+        let restored = Desk(store: root.appendingPathComponent("test.json"), notesBase: root)
+        await book.open(restored.current!, in: restored)
+        guard book.view.currentPage === book.view.document?.page(at: 2),
+              book.target(section) == nil, book.outline != nil else { throw Problem("Restart or stale destination") }
+        let external = PDFOutline()
+        external.action = PDFActionURL(url: URL(string: "https://example.org/")!)
+        guard book.target(external) == nil else { throw Problem("External action accepted") }
+        let plain = PDFDocument()
+        plain.insert(PDFPage(), at: 0)
+        let path = root.appendingPathComponent("plain.pdf")
+        guard plain.write(to: path) else { throw Problem("Plain PDF fixture") }
+        try desk.add(.local(path), title: "No bookmarks", to: desk.group.id)
+        await book.open(desk.current!, in: desk)
+        guard book.count == 1 && book.outline == nil else { throw Problem("Invented or leaked outline") }
+        print("PASS PDF outline hierarchy, destination jump, restart, invalid action and no-outline state")
         if CommandLine.arguments.contains("--online") {
             try desk.add(.remote(URL(string: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf")!), title: "Web PDF", to: desk.group.id)
             await book.open(desk.current!, in: desk)
-            print("Remote PDFKit: \(book.count) pages, \(book.error ?? "OK")")
+            guard book.count > 0 else { throw Problem(book.error ?? "Remote PDF not loaded") }
+            print("PASS remote PDFKit: \(book.count) pages")
             for raw in CommandLine.arguments.dropFirst(2) {
                 guard let u = Link.parse(raw) else { continue }
                 let browser = Browser()

@@ -104,4 +104,10 @@ for (i, p) in pages.enumerated() {
     NSGraphicsContext.restoreGraphicsState()
     pdf.endPDFPage()
 }
+let sections: [[String: Any]] = pages.enumerated().map { i, page in
+    [kCGPDFOutlineTitle as String: "3.\(i + 1)　\(page.0)", kCGPDFOutlineDestination as String: i + 1]
+}
+let lecture: [String: Any] = [kCGPDFOutlineTitle as String: "第三讲　连续型随机变量",
+                              kCGPDFOutlineDestination as String: 1, kCGPDFOutlineChildren as String: sections]
+CGPDFContextSetOutline(pdf, [kCGPDFOutlineChildren as String: [lecture]] as CFDictionary)
 pdf.closePDF()

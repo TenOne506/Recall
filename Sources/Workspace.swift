@@ -34,7 +34,7 @@ struct EntryRow: View {
                     Image(systemName: item.source.icon).frame(width: 17).foregroundStyle(active ? Color.accentColor : Color.secondary)
                     Text(item.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 1)
-                    if item.pages > 0 { Text("\(item.page)/\(item.pages)").font(.system(size: 10)).monospacedDigit() }
+                    if item.source.pdf && item.pages > 0 { Text("\(item.page)/\(item.pages)").font(.system(size: 10)).monospacedDigit() }
                 }.frame(height: 34).padding(.leading, 9).contentShape(Rectangle())
             }.help(item.name)
             Tool("ellipsis", "整理资料") { desk.present(.item, item.id) }.opacity(hover || active ? 0.85 : 0.45)
@@ -71,6 +71,17 @@ struct Sidebar: View {
         }.menuStyle(.borderlessButton).padding(.horizontal, 5).frame(height: 35)
             .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
     }
+    @ViewBuilder func groupActions(_ group: SectionGroup) -> some View {
+        Button("重命名分组…") { desk.present(.renameGroup, group.id) }
+        Divider()
+        let direct = group.entries.isEmpty && desk.space.groups.count > 1
+        Button(direct ? "删除空分组" : "删除分组…", role: .destructive) {
+            if direct {
+                do { try desk.removeGroup(group.id) }
+                catch { desk.message = error.localizedDescription }
+            } else { desk.present(.deleteGroup, group.id) }
+        }
+    }
     func section(_ group: SectionGroup) -> some View {
         VStack(spacing: 2) {
             HStack(spacing: 1) {
@@ -82,7 +93,9 @@ struct Sidebar: View {
                         Spacer(minLength: 0)
                     }.padding(.leading, 5).frame(height: 28).contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                Tool("ellipsis", "重命名分组") { desk.present(.renameGroup, group.id) }
+                Menu { groupActions(group) } label: { Image(systemName: "ellipsis").frame(width: 22, height: 24) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("整理分组")
+                    .accessibilityLabel("整理分组 · \(group.name)")
                 Menu {
                     Button("本地 PDF…") { desk.pickFile(to: group.id) }
                     Button("输入 URL…") { desk.present(.url, group.id) }
@@ -92,6 +105,7 @@ struct Sidebar: View {
                 } label: { Image(systemName: "plus").frame(width: 20, height: 24) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("添加到「\(group.name)」")
             }.font(.callout).foregroundStyle(.secondary)
+            .contextMenu { groupActions(group) }
             if !group.folded { ForEach(group.entries) { EntryRow(item: $0) } }
         }.padding(.top, 10)
     }

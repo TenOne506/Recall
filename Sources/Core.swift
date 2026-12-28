@@ -28,7 +28,7 @@ enum Link {
               let host = u.host, !host.isEmpty, u.user == nil, u.password == nil else { return nil }
         return u
     }
-    static func drive(_ u: URL) -> URL? {
+    static func drive(_ u: URL, compact: Bool = false) -> URL? {
         guard u.host?.lowercased() == "drive.google.com",
               let components = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
         let parts = u.path.split(separator: "/")
@@ -40,14 +40,14 @@ enum Link {
             id = query.first(where: { $0.name == "id" })?.value
         } else { return nil }
         guard let id, id.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil,
-              var output = URLComponents(string: "https://drive.google.com/file/d/\(id)/preview") else { return nil }
-        if let key = query.first(where: { $0.name.lowercased() == "resourcekey" }) {
-            output.queryItems = [URLQueryItem(name: "resourcekey", value: key.value)]
-        }
+              var output = URLComponents(string: "https://drive.google.com/file/d/\(id)") else { return nil }
+        output.path += compact ? "/preview" : "/view"
+        output.percentEncodedQuery = components.percentEncodedQuery
+        output.percentEncodedFragment = components.percentEncodedFragment
         return output.url
     }
     static func source(_ u: URL, mode: String) -> Source {
-        if let preview = drive(u) { return .web(preview) }
+        if let viewer = drive(u) { return .web(viewer) }
         return mode == "PDF 直链" || (mode == "自动" && u.pathExtension.lowercased() == "pdf")
             ? .remote(u) : .web(u)
     }

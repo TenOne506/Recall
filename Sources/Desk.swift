@@ -56,13 +56,23 @@ final class Desk: ObservableObject {
         resetTrail()
         if current?.source == .markdown { showNotes = true; mode = "编辑"; load() }
     }
-    func persist() {
-        guard !locked else { metadataOK = false; return }
+    private func write(_ value: Library) throws {
+        guard !locked else { throw Problem("资料库未能载入，无法写入。") }
         do {
             try FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(library).write(to: stateURL, options: .atomic)
+            try JSONEncoder().encode(value).write(to: stateURL, options: .atomic)
             metadataOK = true
-        } catch { metadataOK = false; message = "资料库保存失败：\(error.localizedDescription)" }
+        } catch { throw Problem("资料库保存失败：\(error.localizedDescription)") }
+    }
+    func persist() {
+        do { try write(library) }
+        catch { metadataOK = false; message = error.localizedDescription }
+    }
+    private func commit(_ space: Space) throws {
+        var next = library
+        next.active = space
+        try write(next)
+        library = next
     }
     func present(_ panel: Panel, _ target: UUID? = nil) { chosen = target; sheet = panel }
     func resetTrail() {
@@ -97,7 +107,8 @@ final class Desk: ObservableObject {
         if trail.indices.contains(i) { select(trail[i], history: i) }
     }
     func progress(_ id: UUID, page: Int, count: Int) {
-        guard current?.id == id, (1...max(1,count)).contains(page), current?.page != page || current?.pages != count else { return }
+        guard let item = current, item.id == id, item.source.pdf, page > 0, page <= count,
+              item.page != page || item.pages != count else { return }
         library.active.change(id) { $0.page = page; $0.pages = count }
         persist()
     }
@@ -143,11 +154,11 @@ final class Desk: ObservableObject {
         } else { library.active.name = title.clean; persist() }
     }
     func organize(_ change: (inout Space) throws -> Void) throws {
-        guard flush() else { throw Problem("请先保存当前笔记。") }
+        guard !locked, flush() else { throw Problem("请先确认资料库可写并保存当前笔记。") }
         var result = space
         try change(&result)
         try result.migrate(from: space)
-        library.active = result; persist()
+        try commit(result)
         if showNotes { load() }
     }
     func setRoot(_ url: URL) throws {
@@ -165,6 +176,24 @@ final class Desk: ObservableObject {
             }
             if let i = s.groups.firstIndex(where: { $0.id == id }) { s.groups[i].name = title.clean }
             else { s.groups.append(SectionGroup(name: title.clean)) }
+        }
+    }
+    func removeGroup(_ id: UUID, movingTo destination: UUID? = nil) throws {
+        guard space.groups.count > 1 else { throw Problem("工作区至少保留一个分组。请先新建分组。") }
+        guard let index = space.groups.firstIndex(where: { $0.id == id }) else { throw Problem("分组不存在。") }
+        let target = space.groups.firstIndex { $0.id == destination && $0.id != id }
+        guard space.groups[index].entries.isEmpty || target != nil else {
+            throw Problem("请选择另一个分组接收全部资料。")
+        }
+        tick() // Checkpoint the active entry without pausing or changing its ID.
+        try organize { s in
+            // Read the entries after tick() and organize's draft flush.
+            let entries = s.groups[index].entries
+            if let target, !entries.isEmpty {
+                s.groups[target].entries.append(contentsOf: entries)
+                s.groups[target].folded = false
+            }
+            s.groups.remove(at: index)
         }
     }
     func fold(_ group: UUID) {
@@ -249,6 +278,7 @@ final class Desk: ObservableObject {
 
 enum Panel: String, Identifiable {
     case link = "笔记链接"
+    case deleteGroup = "删除分组"
     case workspace = "新建工作区", rename = "重命名工作区", group = "新建分组", renameGroup = "重命名分组"
     case item = "整理资料", url = "输入 URL", note = "新建 Markdown 笔记", vault = "笔记文件夹", help = "使用知返"
     var id: String { rawValue }

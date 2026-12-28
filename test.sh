@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-if [[ ! -f .build/Recall.app/Contents/Resources/Normal.pdf ]]; then
+if [[ ! -f .build/Recall.app/Contents/Resources/Normal.pdf || Tools/Assets.swift -nt .build/Recall.app/Contents/Resources/Normal.pdf ]]; then
     ARCHS="$(uname -m)" bash build.sh
 fi
 common=(Sources/Core.swift Sources/Vault.swift Sources/Desk.swift)
