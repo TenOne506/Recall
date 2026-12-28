@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "katex": "0.19.4",
+    "markdown-it": "15.2.2"
+  },
+  "name": "recall-rendering",
+  "version": "1.0.0",
+  "private": true
+}
